@@ -73,6 +73,15 @@ async function requireAdmin(db: Sql, coach: string, org: string): Promise<Member
   return m;
 }
 
+/**
+ * Locks the organization's row before a request reads who owns it or who is in it, so hand-ons, removals, leaves
+ * and deletions run one at a time: each reads roles only after the one before has committed (O8, S2, S3, S4).
+ */
+async function lockOrg(tx: Sql, org: string): Promise<void> {
+  const [row] = await tx<{ id: string }[]>`select id from orgs where id = ${org} for update`;
+  if (!row) throw new OrgError(404, NOT_YOURS);
+}
+
 /** The coach's organizations, after any email invite waiting for them is claimed (rule 4). */
 export async function listOrgs(user: AccountUser): Promise<OrgSummary[]> {
   await claimInvites(user);
@@ -128,6 +137,7 @@ export async function renameOrg(user: AccountUser, org: string, name: string): P
 /** Deletes the organization and, by cascade, its teams, memberships and invites (rule 1). Owner only (S2). */
 export async function deleteOrg(user: AccountUser, org: string): Promise<void> {
   await transact(async (tx) => {
+    await lockOrg(tx, org);
     const me = await membership(tx, user.id, org);
     if (me.role !== "owner") throw new OrgError(403, "Only the owner can delete the organization.");
     await tx`delete from orgs where id = ${org}`;
@@ -234,6 +244,7 @@ export async function setMember(user: AccountUser, org: string, coach: string, g
 /** An admin removes a coach; the owner can't be removed, and nobody removes themselves (they leave) (S3). */
 export async function removeMember(user: AccountUser, org: string, coach: string): Promise<void> {
   await transact(async (tx) => {
+    await lockOrg(tx, org);
     await requireAdmin(tx, user.id, org);
     if (coach === user.id) throw new OrgError(403, "Leave the organization instead.");
     const [target] = await tx<MemberRow[]>`select * from memberships where org = ${org} and coach = ${coach}`;
@@ -246,6 +257,7 @@ export async function removeMember(user: AccountUser, org: string, coach: string
 /** The owner hands the organization to another member, and becomes an admin (O8). */
 export async function transferOwner(user: AccountUser, org: string, coach: string): Promise<void> {
   await transact(async (tx) => {
+    await lockOrg(tx, org);
     const me = await membership(tx, user.id, org);
     if (me.role !== "owner") throw new OrgError(403, "Only the owner can hand the organization on.");
     if (coach === user.id) throw new OrgError(400, "That's you.");
@@ -260,6 +272,7 @@ export async function transferOwner(user: AccountUser, org: string, coach: strin
 /** A member leaves. The owner leaves last: alone, the organization goes with them (S4). Returns true when it did. */
 export async function leaveOrg(user: AccountUser, org: string): Promise<boolean> {
   return transact(async (tx) => {
+    await lockOrg(tx, org);
     const me = await membership(tx, user.id, org);
     if (me.role === "owner") {
       const [{ n }] = await tx<[{ n: number }]>`select count(*)::int as n from memberships where org = ${org}`;

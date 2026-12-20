@@ -47,6 +47,7 @@ const als = new AsyncLocalStorage();
 /** A statement as the bridge names it: what it does, and to whose row. */
 function label(text, values, rec) {
   const who = values.find((v) => typeof v === 'string' && rec.coaches.includes(v));
+  if (/^\s*select id from orgs/.test(text)) return /for update/.test(text) ? 'lock org' : 'select org';
   if (/for update/.test(text)) return `lock membership ${who}`;
   if (/^\s*select \* from memberships/.test(text)) return `select membership ${who}`;
   if (/select count\(\*\)::int as n from memberships/.test(text)) return 'count members';
@@ -111,7 +112,7 @@ await probe.unsafe(`drop schema if exists ${schema} cascade; create schema ${sch
 /** The statement the model says a request waits to send, as label() names the code's. */
 function expected(pc, q) {
   return {
-    readCaller: `select membership ${q.by}`, readTarget: `select membership ${q.to}`, lockTarget: `lock membership ${q.to}`,
+    lockOrg: 'lock org', readCaller: `select membership ${q.by}`, readTarget: `select membership ${q.to}`, lockTarget: `lock membership ${q.to}`,
     demoteCaller: `make admin ${q.by}`, promote: `make owner ${q.to}`, setOrgOwner: `orgs.owner = ${q.to}`,
     deleteTarget: `delete membership ${q.to}`, deleteSelf: `delete membership ${q.by}`, countMembers: 'count members',
     setRole: `set role ${q.to} admin`, deleteOrg: 'delete org', commit: 'commit',
@@ -184,7 +185,7 @@ async function walk(path) {
     const r = Object.keys(Req).find((x) => from.pc[x] !== to.pc[x]);
     if (from.pc[r] === 'idle') { recs[r] = request(r); await settle(recs[r], () => recs[r].start()); }
     const rec = recs[r];
-    const want = expected(from.pc[r] === 'idle' ? 'readCaller' : from.pc[r], Req[r]);
+    const want = expected(from.pc[r] === 'idle' ? (Req[r].op === 'set' ? 'readCaller' : 'lockOrg') : from.pc[r], Req[r]);
     if (rec.waiting?.name !== want) throw new Differ(`${action} ${r}: the code waits to send "${rec.waiting?.name ?? rec.ended}", the model's next step is "${want}"`);
     const w = rec.waiting;
     await settle(rec, action === 'Abort' ? () => w.fail(new Error(ABORT)) : () => w.release());

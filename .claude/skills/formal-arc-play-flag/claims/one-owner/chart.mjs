@@ -21,6 +21,7 @@ const step = (action, from, to) => {
   const [what, by, them] = req[r];
   const gone = r.startsWith('t') && to.role[them] !== 'owner';
   return {
+    LockOrg: `${what}: the server locks the organization, so others wait`,
     ReadCaller: `${what}: the server checks who asks`,
     ReadTarget: `${what}: the server reads ${them}'s role`,
     LockTarget: `${what}: the server locks ${them}'s row and reads it`,
