@@ -74,7 +74,9 @@ const eslintConfig = defineConfig([
   },
   { files: ["lib/play/roles.ts"], rules: { "no-restricted-syntax": ["error", BOUNDS, CLIPPED] } },
   { files: ["**/*.mjs", "**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
-  globalIgnores(["playwright-report/**", "test-results/**", "blob-report/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "design/**", "node_modules/**"]),
+  globalIgnores(["playwright-report/**", "test-results/**", "blob-report/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "design/**", "node_modules/**",
+    // A copy of the arc-formal-verification skill's tool, kept unedited so it can be replaced with a newer one.
+    ".claude/skills/formal-arc-play-flag/scripts/formal.mjs"]),
 ]);
 
 export default eslintConfig;

@@ -14,7 +14,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const TLA_VERSION = "1.8.0";
-const TLA_SHA256 = "fdffef247f563ef6edbfd44958d2a82db79e7564e07cb673262d896353fa6713";
+const TLA_SHA256 = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7";
 const JAR = join(homedir(), ".cache", "tla2tools", `tla2tools-${TLA_VERSION}.jar`);
 
 async function jar(): Promise<string> {
