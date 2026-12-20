@@ -19,8 +19,8 @@
     "pc.st = \"refused403\" /\\ pc.t1 = \"ok\"",
     "pc.lv = \"refused409\"",
     "\\E r \\in Reqs : pc[r] = \"aborted\" /\\ \\E x \\in Rows : lock[x] # \"free\"",
-    "pc.t1 = \"ok\" /\\ pc.rm = \"ok\" /\\ pc.t2 = \"refused403\"",
-    "pc.rm = \"ok\" /\\ owner = \"B\" /\\ role.B = \"none\""
+    "pc.rm = \"ok\" /\\ pc.t1 = \"refused404\"",
+    "pc.lv = \"ok\" /\\ pc.t1 = \"refused404\""
   ],
   "bounds": "Four coaches (the owner O, admin A, members B and C) and six requests: O hands on to B, O hands on to C, B hands on to C, A removes B, B leaves, A makes B an admin. Any three of them run, in every order and overlap of their SQL statements, each of which may also die before any statement.",
   "assumptions": [
@@ -32,11 +32,16 @@
   "notCovered": [
     "The owner leaving alone, which deletes the organization: with four coaches and at most two removals the owner is never alone, so the model stops at that step.",
     "Joining (join, claimInvites) and creating an organization: neither makes an owner of an existing organization. A coach who joins while the owner, alone, deletes the organization is told they joined an organization that is gone; that is another promise.",
-    "Deleting the organization (deleteOrg): the promise is about an organization that exists.",
+    "Deleting the organization (deleteOrg): the promise is about an organization that exists. deleteOrg still checks the owner with a plain select and does not lock the organization first, so whether an owner who has just handed the organization on can still delete it is not checked here.",
     "Grants (teams, heads, assists), names and invites.",
     "A coach removed or demoted while a team write of theirs is under way (withTeam in lib/org/teams.ts reads the membership without a lock)."
   ],
   "map": [
+    {
+      "model": "LockOrg",
+      "code": "lib/org/store.ts",
+      "anchor": "select id from orgs where id = ${org} for update"
+    },
     {
       "model": "ReadCaller",
       "code": "lib/org/store.ts",
@@ -125,6 +130,27 @@
       "fails": "RescopeSparesOwner"
     },
     {
+      "name": "transferOwner checks the owner without holding the organization",
+      "in": "spec",
+      "find": "/\\ Take(r, \"org\") /\\ Goto(r, \"readCaller\")",
+      "replace": "/\\ IF Req[r].op = \"transfer\" THEN UNCHANGED lock ELSE Take(r, \"org\")\n  /\\ Goto(r, \"readCaller\")",
+      "fails": "NoTwoOwners"
+    },
+    {
+      "name": "leaveOrg reads the leaver's role without holding the organization",
+      "in": "spec",
+      "find": "/\\ Take(r, \"org\") /\\ Goto(r, \"readCaller\")",
+      "replace": "/\\ IF Req[r].op = \"leave\" THEN UNCHANGED lock ELSE Take(r, \"org\")\n  /\\ Goto(r, \"readCaller\")",
+      "fails": "NeverOwnerless"
+    },
+    {
+      "name": "removeMember reads the target's role without holding the organization",
+      "in": "spec",
+      "find": "/\\ Take(r, \"org\") /\\ Goto(r, \"readCaller\")",
+      "replace": "/\\ IF Req[r].op = \"remove\" THEN UNCHANGED lock ELSE Take(r, \"org\")\n  /\\ Goto(r, \"readCaller\")",
+      "fails": "OwnerFieldTrue"
+    },
+    {
       "name": "setMember reads the target without for update",
       "in": "lib/org/store.ts",
       "find": "select * from memberships where org = ${org} and coach = ${coach} for update",
@@ -165,21 +191,36 @@
       "find": "return query((db) => db.begin((tx) => run(tx as unknown as Sql)) as Promise<T>);",
       "replace": "return query((db) => run(db));",
       "fails": "bridge"
-    }
-  ],
-  "findings": [
-    {
-      "property": "NoTwoOwners",
-      "says": "Two hand-ons from the owner at once, from a second tab or a second click, each read with a plain select that O is the owner before either commits (transferOwner, lib/org/store.ts:249), and both go through: B and C are both owners, and the organization names only the later one."
     },
     {
-      "property": "NeverOwnerless",
-      "says": "While O hands the organization to B, B can leave or admin A can remove B: leaveOrg (lib/org/store.ts:263) and removeMember (lib/org/store.ts:239) read B as a plain member before the hand-on commits, then delete B's row, which by then is the owner's. And a hand-on to a coach who left in the meantime demotes O, promotes nobody (the update at lib/org/store.ts:255 matches no row) and still answers 204."
+      "name": "transferOwner no longer locks the organization",
+      "in": "lib/org/store.ts",
+      "find": "    await lockOrg(tx, org);\n    const me = await membership(tx, user.id, org);\n    if (me.role !== \"owner\")",
+      "replace": "    const me = await membership(tx, user.id, org);\n    if (me.role !== \"owner\")",
+      "fails": "bridge"
     },
     {
-      "property": "OwnerFieldTrue",
-      "says": "After either of those, orgs.owner names a coach who is no longer a member, or no longer the owner, so the members page and every owner check disagree."
+      "name": "removeMember no longer locks the organization",
+      "in": "lib/org/store.ts",
+      "find": "    await lockOrg(tx, org);\n    await requireAdmin(tx, user.id, org);\n    if (coach === user.id) throw new OrgError(403, \"Leave",
+      "replace": "    await requireAdmin(tx, user.id, org);\n    if (coach === user.id) throw new OrgError(403, \"Leave",
+      "fails": "bridge"
+    },
+    {
+      "name": "leaveOrg no longer locks the organization",
+      "in": "lib/org/store.ts",
+      "find": "    await lockOrg(tx, org);\n    const me = await membership(tx, user.id, org);\n    if (me.role === \"owner\")",
+      "replace": "    const me = await membership(tx, user.id, org);\n    if (me.role === \"owner\")",
+      "fails": "bridge"
+    },
+    {
+      "name": "lockOrg reads the organization without locking it",
+      "in": "lib/org/store.ts",
+      "find": "select id from orgs where id = ${org} for update",
+      "replace": "select id from orgs where id = ${org}",
+      "fails": "bridge"
     }
   ],
+  "findings": [],
   "bridge": "bridge.mjs"
 }

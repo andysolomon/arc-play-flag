@@ -64,10 +64,19 @@ Rollback(r, how) ==
   /\ lock' = Release(r)
 Goto(r, s) == pc' = [pc EXCEPT ![r] = s]
 
-\* membership() and requireAdmin(): the caller's own row, a plain select, the request's first statement.
+\* transferOwner, removeMember and leaveOrg: select the orgs row for update, their first statement.
+\* It waits while another request holds the row, so these requests run one at a time.
+LockOrg(r) ==
+  /\ pc[r] = "idle" /\ Req[r].op # "set" /\ Cardinality(Started) < MaxRun
+  /\ Free(r, "org")
+  /\ Take(r, "org") /\ Goto(r, "readCaller")
+  /\ UNCHANGED <<role, owner, wr, ownerW, rescoped>>
+
+\* membership() and requireAdmin(): the caller's own row, a plain select. setMember's first statement;
+\* the others' second, after LockOrg.
 ReadCaller(r) ==
-  LET q == Req[r] IN LET me == role[q.by] IN
-  /\ pc[r] = "idle" /\ Cardinality(Started) < MaxRun
+  LET q == Req[r] IN LET me == View(r, q.by) IN
+  /\ IF q.op = "set" THEN pc[r] = "idle" /\ Cardinality(Started) < MaxRun ELSE pc[r] = "readCaller"
   /\ IF me = "none" THEN Rollback(r, "refused404")
      ELSE CASE q.op = "transfer" -> IF me # "owner" THEN Rollback(r, "refused403") ELSE (Goto(r, "readTarget") /\ UNCHANGED <<wr, ownerW, lock>>)
           []   q.op = "remove"   -> IF me \notin {"owner", "admin"} THEN Rollback(r, "refused403") ELSE (Goto(r, "readTarget") /\ UNCHANGED <<wr, ownerW, lock>>)
@@ -167,6 +176,7 @@ Abort(r) ==
   /\ UNCHANGED <<role, owner, rescoped>>
 
 Next ==
+  \/ \E r \in Reqs : LockOrg(r)
   \/ \E r \in Reqs : ReadCaller(r)
   \/ \E r \in Reqs : ReadTarget(r)
   \/ \E r \in Reqs : DemoteCaller(r)

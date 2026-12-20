@@ -19,9 +19,9 @@ node $F verify           # everything, about 7 minutes
 |---|---|---|
 | `one-owner` | An organization always has exactly one owner, a member it names as its owner, whatever hand-ons, removals, leaves and re-scopes happen at once. | TLA+: every order of the SQL statements of any three of six requests among four coaches, at read committed, compared step by step with the real `transferOwner`, `removeMember`, `leaveOrg` and `setMember` on Postgres |
 
-Today the code breaks this promise. `verify` exits 0 and its verdict says `the code breaks the promise: 3 known finding(s)`: two owners after two hand-ons at once, and no owner when the coach being handed the organization leaves or is removed in the same moment. Each check reads the role with a plain `select` and acts on it later. Only `setMember`, which reads with `for update`, keeps its promise (`RescopeSparesOwner`). Once the code is fixed, `verify` fails with `listed as a finding and now holds`: remove the finding from `claims/one-owner/claim.json` and add a break that undoes the fix.
+The code keeps this promise within those bounds. `transferOwner`, `removeMember` and `leaveOrg` lock the organization's row (`lockOrg`) before they read any role, so they run one at a time and each reads roles only after the one before has committed. `setMember` holds the row it changes (`for update`). Without the lock, two hand-ons at once left two owners, and a leave or removal during a hand-on left none: the breaks in `claims/one-owner/claim.json` undo the lock in the model and in the code, and `verify` must catch each.
 
-`node $F show` prints what each claim assumes and leaves out. Read that before you repeat a promise to anyone. `node $F chart one-owner` draws who owns the organization, step by step, with each bug's shortest path.
+`node $F show` prints what each claim assumes and leaves out. Read that before you repeat a promise to anyone. `node $F chart one-owner` draws who owns the organization, step by step.
 
 ## The bridge
 
@@ -37,7 +37,7 @@ node $F verify one-owner
 - The bridge fails: the code no longer does what was checked. The output has the step, what the code did and what the model says, and the statement each request waits to send.
 - `STALE`: read the diff it names. Update the model, the map and the bridge if they no longer describe the code, run `verify`, then `node $F sync one-owner`. Sync only what you confirmed.
 - A property fails in the model: a counterexample, as steps with the code they stand for. Replay it on the code. Don't weaken the property.
-- A new writer of `memberships.role` or `orgs.owner`, or a new request that removes a member, is not in the model: add it to `Req` in `Owners.tla` and to the bridge's `call`.
+- A new writer of `memberships.role` or `orgs.owner`, or a new request that removes a member, is not in the model: have it call `lockOrg` first, and add it to `Req` in `Owners.tla` and to the bridge's `call`.
 
 A break's `find` text must be in the code once. When the code around it changes, write the break again so that it makes the same mistake.
 
