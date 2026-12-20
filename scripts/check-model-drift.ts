@@ -1,12 +1,13 @@
 /**
- * A formal model only protects the code it still describes. Each `.claude/skills/<name>/SKILL.md` with a
- * `model:` line names the code it mirrors under `watches:`; a PR that changes that code without touching
- * the model or its skill fails here.
+ * A formal model only protects the code it still describes. `verification/models.ts` names
+ * each model directory and the protocol files it mirrors; a PR that changes a watched file
+ * without touching its model directory (or `verification/models.ts`, or its optional skill
+ * directory when present) fails here.
  *
  *   BASE=<sha> HEAD=<sha> bun run scripts/check-model-drift.ts
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { MODEL_WATCHES } from "../verification/models";
 
 const { BASE, HEAD } = process.env;
 if (!BASE || !HEAD) throw new Error("BASE and HEAD are required");
@@ -15,19 +16,24 @@ const diff = Bun.spawnSync(["git", "diff", "--name-only", `${BASE}...${HEAD}`]);
 if (diff.exitCode !== 0) throw new Error(diff.stderr.toString());
 const changed = diff.stdout.toString().split("\n").filter(Boolean);
 
-const SKILLS = ".claude/skills";
 let failed = false;
-for (const name of readdirSync(SKILLS)) {
-  const path = join(SKILLS, name, "SKILL.md");
-  if (!existsSync(path)) continue;
-  const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(path, "utf8"))?.[1] ?? "";
-  const model = /^model: (.+)$/m.exec(front)?.[1]?.trim();
-  if (!model) continue;
-  const watches = (/^watches: (.+)$/m.exec(front)?.[1] ?? "").split(/\s+/).filter(Boolean);
-  const touched = changed.filter((f) => watches.includes(f));
-  const kept = changed.some((f) => f.startsWith(`${model}/`) || f.startsWith(`${SKILLS}/${name}/`));
+for (const entry of MODEL_WATCHES) {
+  if (!existsSync(entry.model)) {
+    console.error(`::error::model directory ${entry.model} listed in verification/models.ts does not exist`);
+    failed = true;
+    continue;
+  }
+  const touched = changed.filter((f) => entry.watches.includes(f));
+  const kept = changed.some(
+    (f) =>
+      f.startsWith(`${entry.model}/`) ||
+      f === "verification/models.ts" ||
+      (entry.skill !== undefined && existsSync(entry.skill) && f.startsWith(`${entry.skill}/`)),
+  );
   if (touched.length > 0 && !kept) {
-    console.error(`::error::${touched.join(", ")} changed but ${model} did not: walk the code table in ${path}, then update the model, or touch ${path} to record that it still matches`);
+    console.error(
+      `::error::${touched.join(", ")} changed but ${entry.model} did not: update the TLA+ model and run \`bun run verify:models ${entry.model}\`, or update verification/models.ts to record it still matches`,
+    );
     failed = true;
   }
 }
