@@ -1,0 +1,185 @@
+{
+  "kind": "tla",
+  "promise": "An organization always has exactly one owner, a member it names as its owner, whatever hand-ons, removals, leaves and re-scopes happen at once.",
+  "harm": "With no owner, nobody can delete the organization or hand it on, for good: both ask for the owner's role. With two, either can delete it out from under the other, and the organization names only one of them.",
+  "spec": "Owners.tla",
+  "constants": [
+    "MaxRun = 3"
+  ],
+  "invariants": [
+    "NoTwoOwners",
+    "NeverOwnerless",
+    "OwnerFieldTrue",
+    "RescopeSparesOwner"
+  ],
+  "reaches": [
+    "pc.t1 = \"ok\" /\\ pc.t2 = \"refused403\"",
+    "pc.t1 = \"ok\" /\\ pc.rm = \"refused403\"",
+    "pc.t1 = \"ok\" /\\ pc.tB = \"ok\" /\\ role.C = \"owner\"",
+    "pc.st = \"refused403\" /\\ pc.t1 = \"ok\"",
+    "pc.lv = \"refused409\"",
+    "\\E r \\in Reqs : pc[r] = \"aborted\" /\\ \\E x \\in Rows : lock[x] # \"free\"",
+    "pc.t1 = \"ok\" /\\ pc.rm = \"ok\" /\\ pc.t2 = \"refused403\"",
+    "pc.rm = \"ok\" /\\ owner = \"B\" /\\ role.B = \"none\""
+  ],
+  "bounds": "Four coaches (the owner O, admin A, members B and C) and six requests: O hands on to B, O hands on to C, B hands on to C, A removes B, B leaves, A makes B an admin. Any three of them run, in every order and overlap of their SQL statements, each of which may also die before any statement.",
+  "assumptions": [
+    "Postgres runs each request's transaction at read committed, its default: postgres.js begin() sets no other level, and lib/db/sql.ts passes none.",
+    "Each request is one transaction (transact in lib/db/sql.ts), so a request that throws leaves nothing behind.",
+    "The routes in app/api/orgs/[org]/owner and members/[coach] call these functions once per request and pass a role of admin or member only, never owner.",
+    "Nothing else writes memberships.role or orgs.owner: createOrg, join, setMember, removeMember, transferOwner and leaveOrg are all the writers in lib/ and app/. teams.ts writes heads only."
+  ],
+  "notCovered": [
+    "The owner leaving alone, which deletes the organization: with four coaches and at most two removals the owner is never alone, so the model stops at that step.",
+    "Joining (join, claimInvites) and creating an organization: neither makes an owner of an existing organization. A coach who joins while the owner, alone, deletes the organization is told they joined an organization that is gone; that is another promise.",
+    "Deleting the organization (deleteOrg): the promise is about an organization that exists.",
+    "Grants (teams, heads, assists), names and invites.",
+    "A coach removed or demoted while a team write of theirs is under way (withTeam in lib/org/teams.ts reads the membership without a lock)."
+  ],
+  "map": [
+    {
+      "model": "ReadCaller",
+      "code": "lib/org/store.ts",
+      "anchor": "export async function membership(db: Sql, coach: string, org: string)"
+    },
+    {
+      "model": "ReadCaller",
+      "code": "lib/org/store.ts",
+      "anchor": "async function requireAdmin(db: Sql, coach: string, org: string)"
+    },
+    {
+      "model": "ReadTarget",
+      "code": "lib/org/store.ts",
+      "anchor": "if (coach === user.id) throw new OrgError(400, \"That's you.\");\n    const [target] = await tx<MemberRow[]>`select * from memberships where org = ${org} and coach = ${coach}`;"
+    },
+    {
+      "model": "ReadTarget",
+      "code": "lib/org/store.ts",
+      "anchor": "if (coach === user.id) throw new OrgError(403, \"Leave the organization instead.\");\n    const [target] = await tx<MemberRow[]>`select * from memberships where org = ${org} and coach = ${coach}`;"
+    },
+    {
+      "model": "DemoteCaller",
+      "code": "lib/org/store.ts",
+      "anchor": "update memberships set role = 'admin' where org = ${org} and coach = ${user.id}"
+    },
+    {
+      "model": "Promote",
+      "code": "lib/org/store.ts",
+      "anchor": "update memberships set role = 'owner' where org = ${org} and coach = ${coach}"
+    },
+    {
+      "model": "SetOrgOwner",
+      "code": "lib/org/store.ts",
+      "anchor": "update orgs set owner = ${coach} where id = ${org}"
+    },
+    {
+      "model": "DeleteTarget",
+      "code": "lib/org/store.ts",
+      "anchor": "if (target.role === \"owner\") throw new OrgError(403, \"The owner can't be removed.\");\n    await tx`delete from memberships where org = ${org} and coach = ${coach}`;"
+    },
+    {
+      "model": "DeleteSelf",
+      "code": "lib/org/store.ts",
+      "anchor": "await tx`delete from memberships where org = ${org} and coach = ${user.id}`;\n    return false;"
+    },
+    {
+      "model": "CountMembers",
+      "code": "lib/org/store.ts",
+      "anchor": "if (n > 1) throw new OrgError(409, \"Hand the organization to another coach before you leave it.\");"
+    },
+    {
+      "model": "LockTarget",
+      "code": "lib/org/store.ts",
+      "anchor": "select * from memberships where org = ${org} and coach = ${coach} for update"
+    },
+    {
+      "model": "SetRole",
+      "code": "lib/org/store.ts",
+      "anchor": "update memberships set teams = ${grants.teams}, heads = ${grants.heads}, assists = ${grants.assists}, role = ${role ?? target.role}"
+    },
+    {
+      "model": "Commit",
+      "code": "lib/db/sql.ts",
+      "anchor": "return query((db) => db.begin((tx) => run(tx as unknown as Sql)) as Promise<T>);"
+    },
+    {
+      "model": "Abort",
+      "outside": "the request dies before its next statement: a timeout, a dropped connection, a deadlock Postgres breaks"
+    }
+  ],
+  "covers": [
+    "db/migrations/001-organizations.sql",
+    "lib/org/access.ts"
+  ],
+  "needs": [
+    "Postgres 18 as compose.yaml runs it (docker compose up --detach --wait postgres), or another throwaway database in FORMAL_DATABASE_URL. The bridge makes and drops schemas owners_w0 to owners_w7 there",
+    "Bun 1.4, which runs the bridge, and bun install"
+  ],
+  "timeout": 900,
+  "breaks": [
+    {
+      "name": "setMember checks the target without holding its row",
+      "in": "spec",
+      "find": "ELSE Take(r, to) /\\ Goto(r, \"setRole\") /\\ UNCHANGED <<wr, ownerW>>",
+      "replace": "ELSE Goto(r, \"setRole\") /\\ UNCHANGED <<wr, ownerW, lock>>",
+      "fails": "RescopeSparesOwner"
+    },
+    {
+      "name": "setMember reads the target without for update",
+      "in": "lib/org/store.ts",
+      "find": "select * from memberships where org = ${org} and coach = ${coach} for update",
+      "replace": "select * from memberships where org = ${org} and coach = ${coach}",
+      "fails": "bridge"
+    },
+    {
+      "name": "removeMember forgets that the owner can't be removed",
+      "in": "lib/org/store.ts",
+      "find": "    if (target.role === \"owner\") throw new OrgError(403, \"The owner can't be removed.\");\n",
+      "replace": "",
+      "fails": "bridge"
+    },
+    {
+      "name": "transferOwner promotes the new owner before demoting the old",
+      "in": "lib/org/store.ts",
+      "find": "    await tx`update memberships set role = 'admin' where org = ${org} and coach = ${user.id}`;\n    await tx`update memberships set role = 'owner' where org = ${org} and coach = ${coach}`;",
+      "replace": "    await tx`update memberships set role = 'owner' where org = ${org} and coach = ${coach}`;\n    await tx`update memberships set role = 'admin' where org = ${org} and coach = ${user.id}`;",
+      "fails": "bridge"
+    },
+    {
+      "name": "transferOwner names the old owner in orgs.owner",
+      "in": "lib/org/store.ts",
+      "find": "update orgs set owner = ${coach} where id = ${org}",
+      "replace": "update orgs set owner = ${user.id} where id = ${org}",
+      "fails": "bridge"
+    },
+    {
+      "name": "leaveOrg lets the owner leave as a member would",
+      "in": "lib/org/store.ts",
+      "find": "    if (me.role === \"owner\") {\n      const [{ n }]",
+      "replace": "    if (me.role === \"nobody\") {\n      const [{ n }]",
+      "fails": "bridge"
+    },
+    {
+      "name": "transact runs the statements outside a transaction",
+      "in": "lib/db/sql.ts",
+      "find": "return query((db) => db.begin((tx) => run(tx as unknown as Sql)) as Promise<T>);",
+      "replace": "return query((db) => run(db));",
+      "fails": "bridge"
+    }
+  ],
+  "findings": [
+    {
+      "property": "NoTwoOwners",
+      "says": "Two hand-ons from the owner at once, from a second tab or a second click, each read with a plain select that O is the owner before either commits (transferOwner, lib/org/store.ts:249), and both go through: B and C are both owners, and the organization names only the later one."
+    },
+    {
+      "property": "NeverOwnerless",
+      "says": "While O hands the organization to B, B can leave or admin A can remove B: leaveOrg (lib/org/store.ts:263) and removeMember (lib/org/store.ts:239) read B as a plain member before the hand-on commits, then delete B's row, which by then is the owner's. And a hand-on to a coach who left in the meantime demotes O, promotes nobody (the update at lib/org/store.ts:255 matches no row) and still answers 204."
+    },
+    {
+      "property": "OwnerFieldTrue",
+      "says": "After either of those, orgs.owner names a coach who is no longer a member, or no longer the owner, so the members page and every owner check disagree."
+    }
+  ],
+  "bridge": "bridge.mjs"
+}
