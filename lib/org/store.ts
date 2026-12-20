@@ -74,8 +74,8 @@ async function requireAdmin(db: Sql, coach: string, org: string): Promise<Member
 }
 
 /**
- * Locks the organization's row before a request reads who owns it or who is in it, so a hand-on, a removal and a
- * leave run one at a time: each reads roles only after the one before has committed (O8, S3, S4).
+ * Locks the organization's row before a request reads who owns it or who is in it, so hand-ons, removals, leaves
+ * and deletions run one at a time: each reads roles only after the one before has committed (O8, S2, S3, S4).
  */
 async function lockOrg(tx: Sql, org: string): Promise<void> {
   const [row] = await tx<{ id: string }[]>`select id from orgs where id = ${org} for update`;
@@ -137,6 +137,7 @@ export async function renameOrg(user: AccountUser, org: string, name: string): P
 /** Deletes the organization and, by cascade, its teams, memberships and invites (rule 1). Owner only (S2). */
 export async function deleteOrg(user: AccountUser, org: string): Promise<void> {
   await transact(async (tx) => {
+    await lockOrg(tx, org);
     const me = await membership(tx, user.id, org);
     if (me.role !== "owner") throw new OrgError(403, "Only the owner can delete the organization.");
     await tx`delete from orgs where id = ${org}`;

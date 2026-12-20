@@ -32,7 +32,7 @@
   "notCovered": [
     "The owner leaving alone, which deletes the organization: with four coaches and at most two removals the owner is never alone, so the model stops at that step.",
     "Joining (join, claimInvites) and creating an organization: neither makes an owner of an existing organization. A coach who joins while the owner, alone, deletes the organization is told they joined an organization that is gone; that is another promise.",
-    "Deleting the organization (deleteOrg): the promise is about an organization that exists. deleteOrg still checks the owner with a plain select and does not lock the organization first, so whether an owner who has just handed the organization on can still delete it is not checked here.",
+    "Deleting the organization (deleteOrg): the promise is about an organization that exists. deleteOrg locks the organization first (lockOrg) like the requests modelled here, so an owner who has just handed it on is refused, but the model has no deleteOrg request and does not check that.",
     "Grants (teams, heads, assists), names and invites.",
     "A coach removed or demoted while a team write of theirs is under way (withTeam in lib/org/teams.ts reads the membership without a lock)."
   ],
@@ -195,8 +195,8 @@
     {
       "name": "transferOwner no longer locks the organization",
       "in": "lib/org/store.ts",
-      "find": "    await lockOrg(tx, org);\n    const me = await membership(tx, user.id, org);\n    if (me.role !== \"owner\")",
-      "replace": "    const me = await membership(tx, user.id, org);\n    if (me.role !== \"owner\")",
+      "find": "    await lockOrg(tx, org);\n    const me = await membership(tx, user.id, org);\n    if (me.role !== \"owner\") throw new OrgError(403, \"Only the owner can hand",
+      "replace": "    const me = await membership(tx, user.id, org);\n    if (me.role !== \"owner\") throw new OrgError(403, \"Only the owner can hand",
       "fails": "bridge"
     },
     {
