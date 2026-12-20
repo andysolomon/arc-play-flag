@@ -1,0 +1,11 @@
+{
+  "commit": "5286c64",
+  "uncommitted": false,
+  "covered": {
+    "db/migrations/001-organizations.sql": "e8242d06548188e25f10d3323a57c842ccc55bb0582dc1a307798f15d42d24c0",
+    "lib/db/sql.ts": "bab91883ec902547691f4d971a0e360b745371837334477c4700f238d2bfc194",
+    "lib/org/access.ts": "a57671a1f5fa3bb51398bc95d64feef1908764707abb4cc5dbb8d3d816642cf4",
+    "lib/org/store.ts": "4adca50fc710e73b3f6b31931cd2f5ba3ff5d9883763cc8eac30140a1345f58a"
+  },
+  "claim": "32fe73f3c572e6652e57ce1fa982bdf151bf6500d43abcfdca0311f818df326b"
+}
