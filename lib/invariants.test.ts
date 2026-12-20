@@ -10,11 +10,22 @@
  * 6. A TLA+ watch entry in `verification/models.ts` points to a missing model, `.cfg`, or source file.
  * 7. `.gitignore` drops protection for Terraform state/vars or `.env*` files.
  * 8. `.cursor/environment.json` points to a missing install script or unknown `package.json` script.
+ * 9. A route modifier (`DeepSplit`, `BlitzAim`) drifts across `asStored`, storage, share links, device
+ *    backups, static detailed SVGs, or assignments (recurring blind spot found in ablation eval).
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { accountMode } from "./account/session";
+import { readBackupFile } from "./export/backup";
+import { assignments } from "./play/assignments";
+import { aimedBlitz } from "./play/blitz";
+import { DEEP_NAME, splitDeep, type DeepSplit } from "./play/deep";
+import { asStored } from "./play/routes";
+import { decodeShare, encodeShare } from "./play/share";
+import { DEFAULT_TEAM, normalizeSavedPlay } from "./play/storage";
+import type { Player, SavedPlay } from "./play/types";
+import { playSvg } from "./render/play-svg";
 import { MODEL_WATCHES } from "../verification/models";
 
 const ROOT = join(import.meta.dir, "..");
@@ -134,6 +145,69 @@ describe("Infra and environment hygiene", () => {
     for (const term of env.terminals ?? []) {
       const m = /^bun run (\S+)/.exec(term.command ?? "");
       if (m?.[1]) expect(pkg.scripts?.[m[1]]).toBeDefined();
+    }
+  });
+});
+
+describe("Cross-layer route-modifier round-trips", () => {
+  const baseOffense: Player[] = [
+    { id: "o1", team: "offense", label: "C", x: 15, y: 1, route: null },
+    { id: "o2", team: "offense", label: "QB", x: 15, y: 5, route: null },
+    { id: "o3", team: "offense", label: "X", x: 5, y: 1.5, route: null },
+    { id: "o4", team: "offense", label: "Y", x: 25, y: 1.5, route: null },
+    { id: "o5", team: "offense", label: "Z", x: 19, y: 5, route: null },
+  ];
+
+  test("every DeepSplit round-trips through asStored, storage, share, backup, detailed SVG, and assignments", () => {
+    const splits = Object.keys(DEEP_NAME) as DeepSplit[];
+    expect(splits.length).toBeGreaterThan(0);
+    for (const split of splits) {
+      const route = splitDeep(split);
+      expect(asStored(route)).toEqual(route);
+      expect(asStored({ type: "zoneFlat", split })).toEqual({ type: "zoneFlat" });
+
+      const players: Player[] = [
+        ...baseOffense,
+        { id: "d1", team: "defense", label: "S", x: 8, y: -6, route },
+      ];
+      const saved: SavedPlay = { id: `p-${split}`, name: `Shell ${split}`, notes: "", side: "defense", players };
+      expect(normalizeSavedPlay(saved, saved.id)?.players.find((p) => p.id === "d1")?.route).toEqual(route);
+
+      const shared = decodeShare(encodeShare({ name: saved.name, notes: "", side: "defense", players }));
+      expect(shared?.players.find((p) => p.id === "d1")?.route).toEqual(route);
+
+      const backup = readBackupFile(
+        JSON.stringify({
+          kind: "ffpd.backup",
+          version: 1,
+          exported: "2026-12-20T00:00:00.000Z",
+          team: DEFAULT_TEAM,
+          plays: [saved],
+          playbooks: [],
+          draft: null,
+        }),
+      );
+      expect(backup.ok).toBe(true);
+      if (backup.ok) {
+        expect(backup.file.plays[0]?.players.find((p) => p.id === "d1")?.route).toEqual(route);
+      }
+
+      const label = DEEP_NAME[split];
+      expect(playSvg(players, { show: "defense", level: "detailed" })).toContain(label);
+      expect(assignments(saved).some((a) => a.job.includes(label))).toBe(true);
+    }
+  });
+
+  test("every non-default BlitzAim round-trips through storage, share, and backup", () => {
+    for (const aim of ["backfield", "contain"] as const) {
+      const route = aimedBlitz(aim);
+      const players: Player[] = [
+        ...baseOffense,
+        { id: "d1", team: "defense", label: "R", x: 20, y: -7, route },
+      ];
+      const saved: SavedPlay = { id: `p-${aim}`, name: `Blitz ${aim}`, notes: "", side: "defense", players };
+      expect(normalizeSavedPlay(saved, saved.id)?.players.find((p) => p.id === "d1")?.route).toEqual(route);
+      expect(decodeShare(encodeShare({ name: saved.name, notes: "", side: "defense", players }))?.players.find((p) => p.id === "d1")?.route).toEqual(route);
     }
   });
 });

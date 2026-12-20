@@ -9,13 +9,14 @@
  * tla2tools.jar is fetched once into ~/.cache/tla2tools and checked by hash.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const TLA_VERSION = "1.8.0";
 const TLA_SHA256 = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7";
-const JAR = join(homedir(), ".cache", "tla2tools", `tla2tools-${TLA_VERSION}.jar`);
+const CACHE_ROOT = join(homedir(), ".cache", "tla2tools");
+const JAR = join(CACHE_ROOT, `tla2tools-${TLA_VERSION}.jar`);
 
 async function jar(): Promise<string> {
   const java = Bun.which("java") ? Bun.spawnSync(["java", "-version"]) : null;
@@ -51,19 +52,27 @@ function expectation(cfg: string): string {
 async function check(cfg: string, tlaJar: string): Promise<boolean> {
   const spec = `${basename(cfg).split(".")[0] ?? ""}.tla`;
   const expect = expectation(cfg);
-  const proc = Bun.spawn(
-    ["java", "-XX:+UseParallelGC", "-cp", tlaJar, "tlc2.TLC", "-noGenerateSpecTE", "-workers", "auto", "-cleanup", "-metadir", join(tmpdir(), `tlc-${String(process.pid)}`), "-config", basename(cfg), spec],
-    { cwd: dirname(cfg), stdin: "ignore", stdout: "pipe", stderr: "pipe" },
-  );
-  const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
-  await proc.exited;
-  const violated = /Invariant (\w+) is violated/.exec(out)?.[1];
-  const passed = out.includes("Model checking completed. No error has been found.");
-  const ok = expect === "pass" ? passed : violated === expect;
-  const got = passed ? "pass" : violated ? `${violated} violated` : "TLC error";
-  console.log(`${ok ? "ok  " : "FAIL"} ${cfg}: expected ${expect === "pass" ? "pass" : `${expect} violated`}, got ${got}`);
-  if (!ok) console.log(out);
-  return ok;
+  // Disk-backed metadir avoids exhausting quota-limited /tmp tmpfs during large TLC state explorations.
+  const metaRoot = process.env.TLC_METADIR || join(CACHE_ROOT, "tmp");
+  const metadir = join(metaRoot, `tlc-${String(process.pid)}-${basename(cfg, ".cfg")}`);
+  mkdirSync(metadir, { recursive: true });
+  try {
+    const proc = Bun.spawn(
+      ["java", "-XX:+UseParallelGC", "-cp", tlaJar, "tlc2.TLC", "-noGenerateSpecTE", "-workers", "auto", "-cleanup", "-metadir", metadir, "-config", basename(cfg), spec],
+      { cwd: dirname(cfg), stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+    );
+    const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
+    await proc.exited;
+    const violated = /Invariant (\w+) is violated/.exec(out)?.[1];
+    const passed = out.includes("Model checking completed. No error has been found.");
+    const ok = expect === "pass" ? passed : violated === expect;
+    const got = passed ? "pass" : violated ? `${violated} violated` : "TLC error";
+    console.log(`${ok ? "ok  " : "FAIL"} ${cfg}: expected ${expect === "pass" ? "pass" : `${expect} violated`}, got ${got}`);
+    if (!ok) console.log(out);
+    return ok;
+  } finally {
+    rmSync(metadir, { recursive: true, force: true });
+  }
 }
 
 const roots = process.argv.slice(2);

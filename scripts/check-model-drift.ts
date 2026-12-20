@@ -1,8 +1,7 @@
 /**
  * A formal model only protects the code it still describes. `verification/models.ts` names
  * each model directory and the protocol files it mirrors; a PR that changes a watched file
- * without touching its model directory (or `verification/models.ts`, or its optional skill
- * directory when present) fails here.
+ * without touching its model directory (or `verification/models.ts`) fails here.
  *
  *   BASE=<sha> HEAD=<sha> bun run scripts/check-model-drift.ts
  */
@@ -24,12 +23,7 @@ for (const entry of MODEL_WATCHES) {
     continue;
   }
   const touched = changed.filter((f) => entry.watches.includes(f));
-  const kept = changed.some(
-    (f) =>
-      f.startsWith(`${entry.model}/`) ||
-      f === "verification/models.ts" ||
-      (entry.skill !== undefined && existsSync(entry.skill) && f.startsWith(`${entry.skill}/`)),
-  );
+  const kept = changed.some((f) => f.startsWith(`${entry.model}/`) || f === "verification/models.ts");
   if (touched.length > 0 && !kept) {
     console.error(
       `::error::${touched.join(", ")} changed but ${entry.model} did not: update the TLA+ model and run \`bun run verify:models ${entry.model}\`, or update verification/models.ts to record it still matches`,

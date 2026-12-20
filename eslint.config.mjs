@@ -87,6 +87,12 @@ const NO_EMOJI = {
   message: "Do not use emoji in UI copy; use sticker PNG icons via <Sticker> or plain words.",
 };
 
+/** Test fixtures must not silence strict type checks with `as never`. */
+const NO_NEVER_CAST = {
+  selector: "TSAsExpression[typeAnnotation.type='TSNeverKeyword']",
+  message: "Do not bypass strict types with `as never` in tests; construct typed fixtures instead.",
+};
+
 const BASE_RESTRICTED = [...ROLES, SCREEN, CLIPPED, PUBLIC_SECRETS, DIRECT_STORAGE];
 
 const eslintConfig = defineConfig([
@@ -190,6 +196,7 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  { files: [TESTS], rules: { "no-restricted-syntax": ["error", NO_NEVER_CAST] } },
   { files: ["**/*.mjs", "**/*.js"], extends: [tseslint.configs.disableTypeChecked] },
   globalIgnores(["playwright-report/**", "test-results/**", "blob-report/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "design/**", "node_modules/**",
     // A copy of the arc-formal-verification skill's tool, kept unedited so it can be replaced with a newer one.
