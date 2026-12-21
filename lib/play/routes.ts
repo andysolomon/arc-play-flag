@@ -252,8 +252,8 @@ export const ROUTE_FIELDS: Fields<Omit<Route, "type">> = {
   target: (v) => (typeof v.target === "string" ? v.target.slice(0, 40) : undefined),
   // a blitz aimed at a player keeps only the player
   aim: (v) => (typeof v.target !== "string" && (v.aim === "backfield" || v.aim === "contain") ? v.aim : undefined),
-  // on any other route, or as anything else, nothing (D1)
-  split: (v) => (v.type === "zoneDeep" && (v.split === "half" || v.split === "third") ? v.split : undefined),
+  // on any other route, or as anything else, nothing (D1); single source of truth in deepSplit()
+  split: (v) => deepSplit(v as Partial<Route> as Route) ?? undefined,
   mirror: "flag",
   primary: "flag",
 };

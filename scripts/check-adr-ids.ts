@@ -1,5 +1,10 @@
 /** Fails when two ADRs in docs/adr/ share a number, as parallel branches that each took the next one do. */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+
+if (!existsSync("docs/adr")) {
+  console.log("No docs/adr directory; nothing to check.");
+  process.exit(0);
+}
 
 const byId = new Map<string, string[]>();
 for (const file of readdirSync("docs/adr")) {
